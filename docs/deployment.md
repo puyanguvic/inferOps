@@ -4,7 +4,8 @@
 
 ## Quick start (NVIDIA GB10 / DGX Spark, 128 GB unified memory)
 
-Prerequisites: Linux, NVIDIA drivers, Python 3.12 (uv can manage it), internet
+Prerequisites: Linux, NVIDIA drivers, a compatible Python (3.12 for new
+environments; uv can manage it), internet
 access to the uv package indexes and Hugging Face, enough free disk space, and a
 working systemd user session for background service management. Use a dedicated
 **non-root** Unix account. Keep the checkout at a stable path.
@@ -19,8 +20,15 @@ inferops start --wait
 inferops test
 ```
 
-The installation script installs uv if needed, creates a project-local virtual
-environment, installs InferOps and vLLM, and initializes private local settings.
+The installation script activates and reuses an existing project-local
+`.venv` without recreating it. If no environment exists, it installs uv if
+needed and creates and activates a Python 3.12 environment. It then installs
+InferOps and vLLM and initializes private local settings. An incomplete or
+stale environment fails with an error instead of being overwritten.
+
+Activation inside the installer is local to its Bash process. Run
+`source .venv/bin/activate` in your terminal after installation to use the
+CLI interactively.
 It does not modify the NVIDIA driver, firewall or system packages. Use
 `bash scripts/install.sh --manager-only` to install only the management CLI.
 If the model cache is cold, allow substantial time and at least 100 GB of free

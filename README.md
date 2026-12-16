@@ -28,8 +28,9 @@ inferops start --wait
 inferops test
 ```
 
-The installer prepares the Python environment, vLLM, model configuration, and a
-private API key. The default endpoint is `http://127.0.0.1:18000/v1`.
+The installer activates and reuses an existing project-local `.venv`, or creates
+one if absent. It prepares vLLM, model configuration, and a private API key.
+The default endpoint is `http://127.0.0.1:18000/v1`.
 
 See the [deployment guide](docs/deployment.md) for hardware requirements,
 nightly compatibility and remote access.

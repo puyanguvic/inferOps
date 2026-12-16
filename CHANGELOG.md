@@ -4,6 +4,8 @@ Notable changes to InferOps are documented here.
 
 ## Unreleased
 
+- Activate and reuse existing project virtual environments; refuse incomplete environments rather than overwriting them.
+
 - Streamlined repository documentation and added deployment and operations guides.
 - Added GPU-free continuous integration and package-install checks.
 - Added contribution and security guidance.
