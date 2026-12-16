@@ -1,0 +1,26 @@
+# GB10 / 128 GB unified memory. See README before enabling LAN or multimodal.
+model:
+  id: Qwen/Qwen4-35B-A3B-FP8
+  served_name: qwen4
+  revision: null
+  minimum_vllm: "0.36.0.dev0"
+  nightly: true
+  trust_remote_code: true
+  reasoning_parser: qwen4
+  tool_call_parser: qwen4
+engine:
+  dtype: auto
+  tensor_parallel_size: 1
+  gpu_memory_utilization: 0.75
+  max_model_len: 32768
+  max_num_seqs: 4
+  prefix_caching: true
+  language_model_only: true
+  kv_cache_dtype: nvfp4
+  indexer_kv_dtype: fp8
+  disable_flashinfer_autotune: true
+  mtp_tokens: 0
+server:
+  host: 127.0.0.1
+  port: 18000
+  readiness_timeout: 3600

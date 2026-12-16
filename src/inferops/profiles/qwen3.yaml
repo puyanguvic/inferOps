@@ -1,0 +1,22 @@
+# Conservative fallback / development model; compatible NVIDIA GPU required.
+model:
+  id: Qwen/Qwen3-8B
+  served_name: qwen3
+  minimum_vllm: "0.17.0"
+  nightly: false
+  trust_remote_code: false
+  reasoning_parser: qwen3
+  tool_call_parser: hermes
+engine:
+  dtype: bfloat16
+  tensor_parallel_size: 1
+  gpu_memory_utilization: 0.75
+  max_model_len: 8192
+  max_num_seqs: 4
+  prefix_caching: true
+  language_model_only: false
+  kv_cache_dtype: auto
+server:
+  host: 127.0.0.1
+  port: 18000
+  readiness_timeout: 1800
