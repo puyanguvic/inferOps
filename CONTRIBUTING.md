@@ -25,6 +25,7 @@ src/inferops/
 ├── engine.py        vLLM installation, download and launch
 ├── service.py       systemd service lifecycle
 ├── client.py        API health and streaming benchmarks
+├── metrics.py       Local vLLM metrics and host memory
 ├── doctor.py        Environment diagnostics
 └── profiles/        Model and runtime presets
 scripts/             Server bootstrap

@@ -4,6 +4,12 @@ Notable changes to InferOps are documented here.
 
 ## Unreleased
 
+- Show login or boot startup in status and support explicit user lingering with `enable --boot`.
+- Support exact vLLM builds, nightly commit indexes and reversible model profile changes.
+- Add local JSON metrics for requests, tokens, memory, KV cache and latency.
+- Measure concurrent streaming requests, p50/p95, aggregate throughput and request failures.
+- Validate the returned chat model and output during smoke tests.
+
 - Activate and reuse existing project virtual environments; refuse incomplete environments rather than overwriting them.
 
 - Streamlined repository documentation and added deployment and operations guides.

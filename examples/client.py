@@ -1,14 +1,22 @@
-"""Run on a different computer: pip install openai."""
-import os
+"""OpenAI Responses example. Install with python -m pip install openai httpx."""
+import sys
+
+import httpx
 from openai import OpenAI
 
-client = OpenAI(
-    base_url=os.environ.get("INFEROPS_BASE_URL", "http://127.0.0.1:18000/v1"),
-    api_key=os.environ["INFEROPS_API_KEY"],
-)
-response = client.chat.completions.create(
-    model=os.environ.get("INFEROPS_MODEL", "qwen4"),
-    messages=[{"role": "user", "content": "Explain the Transformer in one paragraph."}],
-    max_tokens=512,
-)
-print(response.choices[0].message.content)
+from ask import api_key, settings, tls_context
+
+endpoint = settings()
+prompt = " ".join(sys.argv[1:]) or "Explain the Transformer in one paragraph."
+
+with OpenAI(
+    base_url=endpoint["base_url"],
+    api_key=api_key(endpoint),
+    http_client=httpx.Client(verify=tls_context(), trust_env=False, timeout=300),
+) as client:
+    response = client.responses.create(
+        model=endpoint["model"],
+        input=prompt,
+        store=False,
+    )
+    print(response.output_text)

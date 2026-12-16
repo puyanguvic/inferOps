@@ -32,6 +32,47 @@ server:
 This is an excerpt, not a complete replacement configuration. For hardware-specific
 tuning, see [Deployment](deployment.md#gb10-tuning).
 
+## Version pins
+
+In the existing `model` section, set `revision` to a trusted Hugging Face
+commit and `vllm_version` to an exact installed version. For nightly wheels,
+`nightly_commit` selects the vLLM commit index in place of the rolling nightly
+index. Here are the settings for one tested ARM64 Qwen4 build.
+
+```yaml
+model:
+  revision: "96ea0a8503cae69ab63ba4710bce595e50d2998e"
+  vllm_version: "0.36.0rc1.dev172+ga565e2555"
+  nightly: true
+  nightly_commit: "a565e25552ad80872dd41e9aeea7efe459541c46"
+```
+
+Keep the other fields, including `minimum_vllm`. Preview resolution with
+`inferops install --dry-run` and the launch arguments with `inferops command`.
+The install command honors the version even with `--upgrade`. Startup checks
+the installed version. To change builds, update the pins first. The pins
+cover vLLM and the model. Save the environment separately if you need to
+reproduce all dependencies, the CUDA runtime and the driver.
+
+## Switching models
+
+```bash
+inferops switch qwen3 --dry-run
+inferops stop
+inferops switch qwen3
+inferops pull
+inferops start --wait
+inferops test
+```
+
+`switch` replaces the model and engine settings with those of the chosen
+profile. It keeps the server settings and API key and prints the path to a
+private backup. The managed unit must be stopped. If the engine needs a
+different build, run `inferops install` before starting. Update clients that
+expect the old alias. For example, a client fixed to `qwen4` will reject
+`qwen3`. To restore custom settings and pins, stop the service and pass
+the printed YAML backup path to `inferops switch`, then start with `--wait`.
+
 ## Service management
 
 ```bash
@@ -49,16 +90,26 @@ InferOps generates a systemd **user** service at
 `~/.config/systemd/user/inferops.service`. It calls the current virtual
 environment using its absolute Python path, runs the model as your user,
 uses journald, and restarts on unexpected failure with a rate limit. It
-does not run as root or write the API key into the unit or command line.
-The local key is passed to the engine as `VLLM_API_KEY`.
+passes the local key to the engine as `VLLM_API_KEY` and keeps it out of
+the unit file. The vLLM Rust frontend in some nightly builds receives that
+local key in worker arguments visible in process listings. Run it on a
+trusted machine. The [HTTPS gateway](deployment.md#https-on-the-same-network)
+uses a separate client key. Its private `https/auth.conf` contains both keys.
+Keep that file and the output of nginx configuration dumps private.
 
-`inferops enable` enables the unit for the user session. To launch at machine
-boot even before a login, explicitly enable lingering on the server:
+`inferops enable` enables the unit for the user session. To start before
+login and keep the user manager active after logout, run
 
 ```bash
-sudo loginctl enable-linger "$USER"
-inferops enable
+inferops enable --boot
+inferops status
 ```
+
+[Lingering](https://www.freedesktop.org/software/systemd/man/latest/loginctl.html)
+applies to all enabled services of this user. If local policy requires an
+administrator, run `sudo loginctl enable-linger "$USER"` and verify the
+startup line again. `inferops disable` leaves lingering unchanged. To return
+to login-only startup for the account, use `loginctl disable-linger "$USER"`.
 
 A service being active does not mean the model is ready. Check
 `inferops health` or use `--wait`. Probe timeouts do not terminate the
@@ -81,21 +132,33 @@ rm "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/inferops.service"
 systemctl --user daemon-reload
 ```
 
+## Metrics
+
+`inferops metrics` reads the local vLLM `/metrics` endpoint and host memory.
+The JSON includes current running and waiting requests and the highest KV
+cache utilization percentage among engines. Token counts, requests by
+finish reason, prefix cache hit rate and mean queue and first-token times
+cover the engine lifetime. They reset on restart. A missing measurement or
+an undefined average appears as `null`. Host memory includes memory shared
+with the GPU on GB10.
+
 ## Benchmark
 
 ```bash
 inferops benchmark --requests 5 --max-tokens 256
+inferops benchmark --requests 20 --concurrency 4 --max-tokens 64
 inferops benchmark --requests 10 --max-tokens 512 --no-warmup
 ```
 
-Results include per-request and mean wall-clock time, time to first nonempty
-text/reasoning delta, completion token counts from the API, output tokens
-per second (end-to-end), and an estimated per-output-token interval.
-Requests are **sequential**, typically after one warm-up; these are not
-concurrent server saturation benchmarks. Stream chunks may contain multiple
-tokens. Prompt caching may influence repeated prompts.
+`--requests` is the total number of measured requests. `--concurrency`
+limits simultaneous requests and defaults to one. One warm-up runs before
+timing unless skipped. A failed warm-up stops the benchmark.
 
-To collect the native engine metrics locally:
-```bash
-curl http://127.0.0.1:18000/metrics
-```
+The JSON reports successful samples, errors, means and nearest-rank p50 and
+p95 values. Time to first token (TTFT) starts at request submission and
+ends on the first text, reasoning or tool delta. Stream chunks can contain
+several tokens, so the time per output token (TPOT) is an estimate.
+`aggregate_output_tokens_per_s` divides completed output tokens by the
+wall time of the measured batch, including failed attempts. A failed request
+produces a nonzero exit code. Repeated prompts can benefit from prefix
+caching. Use realistic prompts and enough samples when comparing settings.

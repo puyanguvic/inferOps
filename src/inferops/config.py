@@ -5,6 +5,8 @@ import os
 import re
 import secrets
 import stat
+import tempfile
+import time
 from importlib.resources import files
 from pathlib import Path
 from typing import Literal
@@ -25,7 +27,9 @@ class Model(StrictModel):
     served_name: str = Field(pattern=r"^[A-Za-z0-9_.-]+$")
     revision: str | None = None
     minimum_vllm: str
+    vllm_version: str | None = None
     nightly: bool = False
+    nightly_commit: str | None = Field(default=None, pattern="^[0-9a-f]{40}$")
     trust_remote_code: bool = False
     reasoning_parser: str | None = None
     tool_call_parser: str | None = None
@@ -42,6 +46,14 @@ class Model(StrictModel):
     def valid_version(cls, value: str) -> str:
         Version(value)
         return value
+
+    @model_validator(mode="after")
+    def check_pin(self) -> Model:
+        if self.vllm_version is not None and Version(self.vllm_version) < Version(self.minimum_vllm):
+            raise ValueError("vllm_version must satisfy minimum_vllm")
+        if self.nightly_commit and not self.nightly:
+            raise ValueError("nightly_commit requires nightly: true")
+        return self
 
 
 class Engine(StrictModel):
@@ -70,7 +82,7 @@ class Config(StrictModel):
     server: Server
 
     @model_validator(mode="after")
-    def check_model_options(self) -> "Config":
+    def check_model_options(self) -> Config:
         if self.engine.mtp_tokens and self.model.reasoning_parser != "qwen4":
             raise ValueError("this release supports MTP tuning only for qwen4")
         return self
@@ -147,3 +159,34 @@ def initialize(path: Path, profile: str, lan: bool = False) -> Config:
     ensure_key(path)
     create_private(path, yaml.safe_dump(config.model_dump(), sort_keys=False))
     return config
+
+
+def switch_target(current: Config, source: str) -> Config:
+    """Apply a model and its engine settings without changing the listening address."""
+    if source in PROFILES:
+        target = read_profile(source)
+        if target.model.id == current.model.id:
+            raise ValueError(f"{source} is already selected. Keeping the existing settings.")
+    else:
+        path = Path(source).expanduser()
+        if not path.is_file():
+            raise ValueError(f"Expected a profile ({', '.join(PROFILES)}) or an existing YAML file")
+        target = load_config(path)
+    target.server = current.server
+    return target
+
+
+def replace_config(path: Path, current: Config, target: Config) -> Path:
+    """Keep a private copy for rollback and atomically replace the active YAML."""
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("Switch requires a regular configuration file")
+    original = path.read_text()
+    if Config.model_validate(yaml.safe_load(original)) != current:
+        raise ValueError("Configuration changed during switch. Retry with the latest configuration.")
+    backup = path.with_name(f"{path.stem}.{current.model.served_name}.{time.time_ns()}.yaml")
+    with tempfile.TemporaryDirectory(dir=path.parent) as work:
+        candidate = Path(work) / "new.yaml"
+        create_private(candidate, yaml.safe_dump(target.model_dump(), sort_keys=False))
+        create_private(backup, original)
+        candidate.replace(path)
+    return backup

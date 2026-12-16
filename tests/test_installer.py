@@ -10,7 +10,6 @@ import unittest
 import venv
 from pathlib import Path
 
-
 INSTALLER = Path(__file__).resolve().parents[1] / "scripts" / "install.sh"
 
 
@@ -36,7 +35,8 @@ class InstallerTests(unittest.TestCase):
             "with open(os.environ['TEST_UV_LOG'], 'a') as out:\n"
             "    out.write(json.dumps({'args': args, 'venv': os.environ.get('VIRTUAL_ENV')}) + '\\n')\n"
             "if args[0] == 'venv':\n"
-            "    venv.EnvBuilder(with_pip=False).create(args[1])\n"
+            # Match uv on Linux. A copied relocatable Python can lose its standard library.
+            "    venv.EnvBuilder(with_pip=False, symlinks=True).create(args[1])\n"
             "elif args[:2] == ['pip', 'install']:\n"
             "    target = pathlib.Path(args[args.index('--python') + 1])\n"
             "    cli = target.with_name('inferops')\n"
@@ -57,14 +57,14 @@ class InstallerTests(unittest.TestCase):
     def run_install(self):
         return subprocess.run(
             ["bash", str(self.root / "scripts" / "install.sh"), "--manager-only"],
-            cwd=self.root, env=self.env, capture_output=True, text=True, timeout=60,
+            cwd=self.root, env=self.env, capture_output=True, text=True, timeout=60, check=False,
         )
 
     def commands(self):
         return [json.loads(line) for line in self.log.read_text().splitlines()]
 
     def test_existing_environment_is_activated_and_preserved(self):
-        venv.EnvBuilder(with_pip=False).create(self.target)
+        venv.EnvBuilder(with_pip=False, symlinks=True).create(self.target)
         marker = self.target / "preserve-me"
         marker.write_text("existing package data")
 
@@ -101,7 +101,7 @@ class InstallerTests(unittest.TestCase):
 
     def test_moved_environment_is_not_used(self):
         old = self.root / "old-venv"
-        venv.EnvBuilder(with_pip=False).create(old)
+        venv.EnvBuilder(with_pip=False, symlinks=True).create(old)
         old.rename(self.target)
         result = self.run_install()
 

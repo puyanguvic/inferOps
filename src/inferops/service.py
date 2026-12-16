@@ -62,6 +62,41 @@ def state() -> str:
     raise ValueError(f"Cannot query user systemd: {result.stderr.strip()}")
 
 
+def linger_state() -> str:
+    try:
+        result = subprocess.run(["loginctl", "show-user", str(os.getuid()),
+                                 "--property=Linger", "--value"],
+                                capture_output=True, text=True, timeout=5, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return "unknown"
+    value = result.stdout.strip()
+    return value if result.returncode == 0 and value in {"yes", "no"} else "unknown"
+
+
+def startup_status() -> str:
+    unit = ctl("is-enabled", UNIT, check=False, capture=True).stdout.strip() or "unknown"
+    linger = linger_state()
+    if unit == "enabled" and linger == "yes":
+        return "boot (user lingering enabled)"
+    if unit == "enabled" and linger == "no":
+        return "login only (use inferops enable --boot for startup before login)"
+    return f"unit={unit}, user lingering={linger}"
+
+
+def enable_boot() -> None:
+    """Enable lingering only for the invoking user, without prompting for sudo."""
+    if linger_state() == "yes":
+        return
+    try:
+        result = subprocess.run(["loginctl", "--no-ask-password", "enable-linger", str(os.getuid())],
+                                capture_output=True, text=True, timeout=10, check=False)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise ValueError(f"Service enabled, but loginctl failed: {exc}") from exc
+    if result.returncode or linger_state() != "yes":
+        raise ValueError('Service enabled, but boot startup is unconfirmed. '
+                         'Run sudo loginctl enable-linger "$USER" and check inferops status.')
+
+
 def install_unit(config_path: Path) -> None:
     target = unit_path()
     content = render_unit(config_path)

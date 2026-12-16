@@ -7,6 +7,8 @@ import os
 import shutil
 import subprocess
 import sys
+import sysconfig
+import tempfile
 from pathlib import Path
 
 from packaging.version import Version
@@ -30,6 +32,10 @@ def check_version(config: Config) -> str:
     if Version(ver) < Version(config.model.minimum_vllm):
         raise ValueError(f"vLLM {ver} is too old for {config.model.id}; "
                          f"need >= {config.model.minimum_vllm}; run inferops install --upgrade")
+    pin = config.model.vllm_version
+    if pin is not None and Version(ver) != Version(pin):
+        raise ValueError(f"vLLM {ver} differs from pinned {pin}. Check model.vllm_version "
+                         "or run inferops install with the service stopped.")
     return ver
 
 
@@ -41,8 +47,11 @@ def install_command(config: Config, upgrade: bool = False) -> list[str]:
     if upgrade:
         args.append("--upgrade")
     if config.model.nightly:
-        args += ["--extra-index-url", "https://wheels.vllm.ai/nightly", "--prerelease", "allow"]
-    return args + [f"vllm>={config.model.minimum_vllm}", "huggingface_hub"]
+        index = config.model.nightly_commit or "nightly"
+        args += ["--extra-index-url", f"https://wheels.vllm.ai/{index}", "--prerelease", "allow"]
+    pin = config.model.vllm_version
+    requirement = f"vllm=={Version(pin)}" if pin else f"vllm>={config.model.minimum_vllm}"
+    return args + [requirement, "huggingface_hub"]
 
 
 def serve_args(config: Config, binary: str = "vllm") -> list[str]:
@@ -79,9 +88,50 @@ def serve_args(config: Config, binary: str = "vllm") -> list[str]:
     return args
 
 
+def header_paths() -> tuple[Path, Path]:
+    include = Path(sysconfig.get_path("include"))
+    return include, Path(sys.prefix) / "inferops-build/usr/include" / include.name
+
+
+def ensure_python_headers() -> None:
+    """Triton compiles C extensions even when vLLM comes from a wheel."""
+    include, local = header_paths()
+    if any((directory / "Python.h").is_file() for directory in (include, local)):
+        return
+    if (include.parent == Path("/usr/include") and include.name.startswith("python")
+            and shutil.which("apt-get") and shutil.which("dpkg-deb")):
+        package = f"lib{include.name}-dev"
+        print(f"Extracting {package} inside the virtual environment for Triton.")
+        with tempfile.TemporaryDirectory() as work:
+            subprocess.run(["apt-get", "download", package], cwd=work, check=True)
+            archive, = Path(work).glob(f"{package}_*.deb")
+            subprocess.run(["dpkg-deb", "--extract", str(archive),
+                            str(Path(sys.prefix) / "inferops-build")], check=True)
+    if not (local / "Python.h").is_file():
+        raise ValueError(f"Missing {include}/Python.h. Install this Python's development headers.")
+
+
 def runtime_env(config: Config, path: Path) -> dict[str, str]:
     env = os.environ.copy()
-    # vLLM honors the key in the environment; never put the key in argv or logs.
+    # systemd invokes Python directly without activating the venv. FlashInfer
+    # looks up ninja by name and still needs the host's nvcc and C++ compiler.
+    bin_dir = str(Path(sys.executable).parent)
+    search = env.get("PATH") or os.defpath
+    # A user manager started at boot may lack the interactive CUDA PATH.
+    cuda_bin = Path(env.get("CUDA_HOME") or "/usr/local/cuda") / "bin"
+    if not shutil.which("nvcc", path=search) and (cuda_bin / "nvcc").is_file():
+        search += os.pathsep + str(cuda_bin)
+    if search.split(os.pathsep, 1)[0] != bin_dir:
+        search = bin_dir + os.pathsep + search
+    env["PATH"] = search
+    include, local = header_paths()
+    if not (include / "Python.h").is_file() and (local / "Python.h").is_file():
+        # Debian's pyconfig.h includes an architecture-specific header.
+        paths = [str(local), str(local.parent)]
+        if env.get("CPATH"):
+            paths.append(env["CPATH"])
+        env["CPATH"] = os.pathsep.join(paths)
+    # Pass the local key via the environment to the top-level vLLM process.
     env["VLLM_API_KEY"] = read_key(path)
     env["VLLM_ENGINE_READY_TIMEOUT_S"] = str(config.server.readiness_timeout)
     if config.model.reasoning_parser == "qwen4":
