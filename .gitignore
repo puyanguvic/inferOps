@@ -10,3 +10,7 @@ dist/
 !.env.example
 api-key
 *.log
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/

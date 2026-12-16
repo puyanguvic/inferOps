@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=69"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -8,7 +8,25 @@ version = "0.1.0"
 description = "Hardware-aware LLM deployment and operations for NVIDIA GPU servers"
 readme = "README.md"
 requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{name = "Pu Yang"}]
+keywords = ["llm", "vllm", "inference", "nvidia", "gpu", "deployment"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
 dependencies = ["PyYAML>=6,<7", "pydantic>=2.7,<3", "packaging>=24"]
+
+[project.urls]
+Homepage = "https://github.com/puyanguvic/inferOps"
+Documentation = "https://github.com/puyanguvic/inferOps/tree/main/docs"
+Issues = "https://github.com/puyanguvic/inferOps/issues"
 
 [project.scripts]
 inferops = "inferops.cli:main"
